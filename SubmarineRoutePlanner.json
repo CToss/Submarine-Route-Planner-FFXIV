@@ -1,0 +1,15 @@
+{
+  "Author": "CToss",
+  "Name": "Submarine Route Planner",
+  "Punchline": "Find the submarine routes and builds that make the most gil per day.",
+  "Description": "Reads your submarines in the company workshop (or takes a build you enter) and ranks every reachable route by expected gil per day, using community drop records, sector breakpoints and the game's own part and sector data. Includes a build finder. Open with /subroute.",
+  "ApplicableVersion": "any",
+  "Tags": [
+    "Submarine",
+    "Submersible",
+    "Gil",
+    "Free Company"
+  ],
+  "IconUrl": "https://raw.githubusercontent.com/CToss/Submarine-Route-Planner-FFXIV/main/images/icon.png",
+  "RepoUrl": "https://github.com/CToss/Submarine-Route-Planner-FFXIV"
+}

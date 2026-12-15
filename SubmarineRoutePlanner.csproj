@@ -1,0 +1,12 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.3.2.0</Version>
+    <Description>Recommends the submarine routes and builds that earn the most gil per day.</Description>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data\Submarines.json" LogicalName="Submarines.json" />
+    <None Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" Link="images\icon.png" />
+  </ItemGroup>
+</Project>
