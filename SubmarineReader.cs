@@ -74,8 +74,14 @@ public sealed unsafe class SubmarineReader : IDisposable
             ref var s = ref data[i];
             if (s.RankId == 0)
                 continue;
+            var route = new List<uint>();
+            foreach (var point in s.CurrentExplorationPoints)
+                if (point != 0)
+                    route.Add(point);
             subs.Add(new SavedSub
             {
+                CurrentRoute = route,
+                ReturnTime = s.ReturnTime,
                 Name   = s.NameString,
                 Rank   = s.RankId,
                 Hull   = s.HullId,
@@ -108,5 +114,5 @@ public sealed unsafe class SubmarineReader : IDisposable
     }
 
     private static bool SameSubs(List<SavedSub> a, List<SavedSub> b)
-        => a.Count == b.Count && a.Zip(b).All(p => p.First.Name == p.Second.Name && p.First.ToBuild() == p.Second.ToBuild());
+        => a.Count == b.Count && a.Zip(b).All(p => p.First.Name == p.Second.Name && p.First.ToBuild() == p.Second.ToBuild() && p.First.ReturnTime == p.Second.ReturnTime && p.First.CurrentRoute.SequenceEqual(p.Second.CurrentRoute));
 }
