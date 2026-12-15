@@ -238,7 +238,7 @@ public sealed class MainWindow : Window, IDisposable
             {
                 var back = DateTimeOffset.FromUnixTimeSeconds(saved.ReturnTime).ToLocalTime();
                 var when = back <= DateTimeOffset.Now ? "back now" : $"back {(back.Date == DateTime.Today ? "" : back.ToString("ddd") + " ")}{back:t}";
-                ImGui.TextColored(Muted, $"Now: {string.Concat(onTrip.Select(x => x.Letter))}, {when}");
+                ImGui.TextColored(Muted, $"Now: {Db.SeaOf(onTrip[0]).Name}, {string.Concat(onTrip.Select(x => x.Letter))}, {when}");
             }
             else if (saved != null)
                 ImGui.TextColored(Muted, "Now: docked");
@@ -249,7 +249,8 @@ public sealed class MainWindow : Window, IDisposable
                 continue;
             }
             var same = onTrip.Count > 0 && onTrip.Select(x => x.Id).OrderBy(x => x).SequenceEqual(best.Order.Select(x => x.Id).OrderBy(x => x));
-            ImGui.TextColored(Good, $"Next: {best.Letters}{(same ? " (same again)" : "")}  -  {string.Join(" > ", best.Order.Select(x => x.Name))}");
+            ImGui.TextColored(Good, $"Next - pick map: {best.Sea.Name}{(same ? " (same again)" : "")}");
+            ImGui.TextColored(Good, $"Then stops {best.Letters}: {string.Join(" > ", best.Order.Select(x => x.Name))}");
             ImGui.TextUnformatted($"~{Format.Gil(best.GilPerVoyage)} per trip · {Format.Duration(best.DurationSeconds)} · ~{Format.Gil(best.GilPerDay)} a day");
             if (ImGui.TreeNode($"Why?##{name}"))
             {
@@ -739,13 +740,13 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.TextColored(Header, "Using it");
         ImGui.TextUnformatted("1. Stand in the Company Workshop once so the plugin sees your subs.");
         ImGui.TextUnformatted("2. Open Submersible Management: this window says where each sub goes next.");
-        ImGui.TextUnformatted("3. Deploy the sub and pick those stops in that order.");
+        ImGui.TextUnformatted("3. Deploy the sub, pick the map shown first, then its stops in that order.");
         ImGui.TextUnformatted("4. Keep Ceruleum Tanks stocked and repair damaged parts.");
         ImGui.TextUnformatted("5. Collect, then sell all Salvaged jewelry to any merchant.");
         ImGui.Spacing();
 
         ImGui.TextColored(Header, "How routes are picked");
-        Bullet("A route is the stops of one trip. OJ means stop O, then stop J.");
+        Bullet("A route is the stops of one trip, on one map (sea). OJ means stop O, then stop J, on the map shown.");
         Bullet("Each stop has its own loot. Some are full of salvage, which sells for a lot.");
         Bullet("Each stop has stat checks: Surveillance for better loot, Retrieval for more items, Favor for a bonus item. Range limits how far the sub can go.");
         Bullet("More stops means more loot but a longer trip, so what counts is gil per day.");

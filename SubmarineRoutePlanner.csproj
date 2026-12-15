@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.3.3.0</Version>
+    <Version>0.3.4.0</Version>
     <Description>Recommends the submarine routes and builds that earn the most gil per day.</Description>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
