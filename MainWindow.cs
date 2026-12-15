@@ -91,6 +91,20 @@ public sealed class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
+        // Wrap every line of text at the window's edge, so resizing the window reflows it.
+        ImGui.PushTextWrapPos(0f);
+        try
+        {
+            DrawTabs();
+        }
+        finally
+        {
+            ImGui.PopTextWrapPos();
+        }
+    }
+
+    private void DrawTabs()
+    {
         if (ImGui.BeginTabBar("##tabs"))
         {
             var flags = _selectSimple ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
@@ -175,17 +189,14 @@ public sealed class MainWindow : Window, IDisposable
     {
         EnsureSimple();
         if (_config.Subs.Count == 0)
-        {
-            ImGui.TextColored(Warn, "Walk into your company workshop once and your submarines will show up here.");
-            ImGui.TextColored(Muted, "Until then this shows the manual build from the All routes tab.");
-        }
+            ImGui.TextColored(Warn, "Walk into your company workshop once and your subs show up here.");
 
         var resend = _config.Settings.CheckInHours;
         ImGui.AlignTextToFramePadding();
-        ImGui.TextUnformatted("I send the subs out again every");
+        ImGui.TextUnformatted("Resend every");
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(160);
-        var choices = new[] { (0f, "as soon as they're back"), (12f, "12 hours"), (24f, "day"), (48f, "2 days") };
+        ImGui.SetNextItemWidth(150);
+        var choices = new[] { (0f, "when back"), (12f, "12 hours"), (24f, "day"), (48f, "2 days") };
         var current = choices.FirstOrDefault(c => Math.Abs(c.Item1 - resend) < 0.01f).Item2 ?? $"{resend:0.#} hours";
         if (ImGui.BeginCombo("##resend", current))
         {
@@ -197,13 +208,13 @@ public sealed class MainWindow : Window, IDisposable
                 }
             ImGui.EndCombo();
         }
+        ImGui.SameLine();
         var auto = _config.AutoOpen;
-        if (ImGui.Checkbox("Open this window by itself at Submersible Management", ref auto))
+        if (ImGui.Checkbox("Auto-open at Submersible Management", ref auto))
         {
             _config.AutoOpen = auto;
             Save();
         }
-        ImGui.Spacing();
 
         if (_simpleBusy && _simple.Count == 0)
         {
@@ -216,28 +227,40 @@ public sealed class MainWindow : Window, IDisposable
             ImGui.Separator();
             ImGui.TextColored(Header, name);
             ImGui.SameLine();
-            ImGui.TextColored(Muted, $"rank {build.Rank}, {Db.BuildCode(build)}");
+            ImGui.TextColored(Muted, $"rank {build.Rank} · {Db.BuildCode(build)}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Rank and parts (hull, stern, bow, bridge):\n" +
+                    string.Join("\n", Enumerable.Range(0, 4).Select(i => Db.Parts.TryGetValue(build[i], out var p) ? p.Name : "?")));
+
+            var saved = _config.Subs.FirstOrDefault(x => x.Name == name);
+            var onTrip = saved?.CurrentRoute.Where(Db.Sectors.ContainsKey).Select(id => Db.Sectors[id]).ToList() ?? [];
+            if (saved != null && saved.ReturnTime > 0 && onTrip.Count > 0)
+            {
+                var back = DateTimeOffset.FromUnixTimeSeconds(saved.ReturnTime).ToLocalTime();
+                var when = back <= DateTimeOffset.Now ? "back now" : $"back {(back.Date == DateTime.Today ? "" : back.ToString("ddd") + " ")}{back:t}";
+                ImGui.TextColored(Muted, $"Now: {string.Concat(onTrip.Select(x => x.Letter))}, {when}");
+            }
+            else if (saved != null)
+                ImGui.TextColored(Muted, "Now: docked");
+
             if (best == null)
             {
-                ImGui.TextUnformatted("No route with merchant loot in reach yet. Keep levelling this sub.");
+                ImGui.TextUnformatted("No good route yet. Keep levelling it.");
                 continue;
             }
-            ImGui.TextUnformatted("Send it to:");
-            ImGui.SameLine();
-            ImGui.TextColored(Good, $"{best.Sea.Name}, {string.Join(" > ", best.Order.Select(s => s.Name))}");
-            ImGui.TextUnformatted($"About {Format.Gil(best.GilPerVoyage)} gil per trip, back in {Format.Duration(best.DurationSeconds)}, about {Format.Gil(best.GilPerDay)} gil a day.");
-            if (ImGui.TreeNode($"Why this route?##{name}"))
+            var same = onTrip.Count > 0 && onTrip.Select(x => x.Id).OrderBy(x => x).SequenceEqual(best.Order.Select(x => x.Id).OrderBy(x => x));
+            ImGui.TextColored(Good, $"Next: {best.Letters}{(same ? " (same again)" : "")}  -  {string.Join(" > ", best.Order.Select(x => x.Name))}");
+            ImGui.TextUnformatted($"~{Format.Gil(best.GilPerVoyage)} per trip · {Format.Duration(best.DurationSeconds)} · ~{Format.Gil(best.GilPerDay)} a day");
+            if (ImGui.TreeNode($"Why?##{name}"))
             {
                 foreach (var line in WhyLines(best, next))
-                    ImGui.BulletText(line);
+                    Bullet(line);
                 ImGui.TreePop();
             }
         }
 
         ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextWrapped("When they come back, sell every Salvaged and Extravagant Salvaged ring, bracelet, earring and necklace to any merchant. That is where nearly all the gil is. Everything else they bring back is worth little to a merchant and isn't counted.");
-        ImGui.TextColored(Muted, "Gil figures are averages over many trips; a single trip can be higher or lower.");
+        ImGui.TextColored(Muted, "Sell all Salvaged and Extravagant Salvaged jewelry to any merchant. Gil numbers are averages.");
     }
 
     // ---- Submarine picker ---------------------------------------------------------------------------------
@@ -664,36 +687,31 @@ public sealed class MainWindow : Window, IDisposable
 
     private static IEnumerable<string> WhyLines(RouteResult best, RouteResult? next)
     {
-        var stops = best.Order.Length == 1 ? "1 place" : $"{best.Order.Length} places";
-        yield return $"It visits {stops}: " + string.Join(", ", best.Values.Select(v => $"{v.Sector.Name} (about {Format.Gil(v.Gil)} gil)")) + ".";
+        yield return string.Join(", ", best.Values.Select(v => $"{v.Sector.Letter} ~{Format.Gil(v.Gil)}")) + " per trip.";
 
-        var lowSurv = best.Values.Where(v => v.HasData && v.Band != SurvBand.High).Select(v => v.Sector).ToList();
-        var lowRet = best.Values.Where(v => v.HasData && v.Retrieval != RetLevel.Optimal).Select(v => v.Sector).ToList();
-        var noFav = best.Values.Where(v => v.HasData && !v.FavorMet).Select(v => v.Sector).ToList();
-        if (lowSurv.Count + lowRet.Count + noFav.Count == 0)
-            yield return "The sub is strong enough at every stop: it gets the best kind of loot, the most of it, and often a bonus second item.";
+        string Letters(Func<SectorValue, bool> short_) => string.Concat(best.Values.Where(v => v.HasData && short_(v)).Select(v => v.Sector.Letter));
+        var surv = Letters(v => v.Band != SurvBand.High);
+        var ret = Letters(v => v.Retrieval != RetLevel.Optimal);
+        var fav = Letters(v => !v.FavorMet);
+        if (surv.Length + ret.Length + fav.Length == 0)
+            yield return "Passes every stat check: best loot, most items, bonus item chance.";
         else
         {
-            if (lowSurv.Count > 0)
-                yield return $"Surveillance is a bit low for the best loot at {Places(lowSurv)}, so it sometimes brings back cheaper loot there.";
-            if (lowRet.Count > 0)
-                yield return $"Retrieval is a bit low at {Places(lowRet)}, so it brings back fewer items there.";
-            if (noFav.Count > 0)
-                yield return $"Favor is a bit low at {Places(noFav)}, so no bonus second item there.";
-            yield return "It's still the best choice for this sub. Leveling it up or better parts will fix this.";
+            if (surv.Length > 0)
+                yield return $"Surveillance short at {surv}: sometimes cheaper loot.";
+            if (ret.Length > 0)
+                yield return $"Retrieval short at {ret}: fewer items.";
+            if (fav.Length > 0)
+                yield return $"Favor short at {fav}: no bonus item.";
         }
 
         if (best.CycleHours * 3600 > best.DurationSeconds + 60)
-            yield return $"The trip takes {Format.Duration(best.DurationSeconds)}, and you resend every {best.CycleHours:0.#} hours, so that's what the gil a day is based on.";
-        else
-            yield return $"The trip takes {Format.Duration(best.DurationSeconds)}. Gil a day is the gil per trip spread over that time.";
+            yield return $"Counted as one trip every {best.CycleHours:0.#}h (your resend setting).";
 
         if (next != null && next.GilPerDay > 0)
         {
-            var more = (best.GilPerDay / next.GilPerDay - 1) * 100;
-            yield return more < 1
-                ? $"The next best route, {next.Letters}, earns about the same, so either is fine."
-                : $"The next best route, {next.Letters}, earns about {Format.Gil(next.GilPerDay)} a day; this one earns about {more:0}% more.";
+            var less = (1 - next.GilPerDay / best.GilPerDay) * 100;
+            yield return less < 1 ? $"{next.Letters} is just as good." : $"Next best: {next.Letters}, ~{Format.Gil(next.GilPerDay)} a day ({less:0}% less).";
         }
     }
 
@@ -708,44 +726,36 @@ public sealed class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
+    /// <summary>A bullet point whose text wraps (ImGui's BulletText does not).</summary>
+    private static void Bullet(string text)
+    {
+        ImGui.Bullet();
+        ImGui.SameLine();
+        ImGui.TextWrapped(text);
+    }
+
     private static void DrawHelp()
     {
-        ImGui.TextWrapped("Submarines go out on trips by themselves and come back with loot. Some of that loot sells to any merchant for lots of gil. This plugin tells you which trip earns the most.");
+        ImGui.TextColored(Header, "Using it");
+        ImGui.TextUnformatted("1. Stand in the Company Workshop once so the plugin sees your subs.");
+        ImGui.TextUnformatted("2. Open Submersible Management: this window says where each sub goes next.");
+        ImGui.TextUnformatted("3. Deploy the sub and pick those stops in that order.");
+        ImGui.TextUnformatted("4. Keep Ceruleum Tanks stocked and repair damaged parts.");
+        ImGui.TextUnformatted("5. Collect, then sell all Salvaged jewelry to any merchant.");
         ImGui.Spacing();
-        ImGui.Separator();
+
+        ImGui.TextColored(Header, "How routes are picked");
+        Bullet("A route is the stops of one trip. OJ means stop O, then stop J.");
+        Bullet("Each stop has its own loot. Some are full of salvage, which sells for a lot.");
+        Bullet("Each stop has stat checks: Surveillance for better loot, Retrieval for more items, Favor for a bonus item. Range limits how far the sub can go.");
+        Bullet("More stops means more loot but a longer trip, so what counts is gil per day.");
+        Bullet("The plugin tries every route the sub can reach and picks the most gil per day. Stronger subs get better routes.");
         ImGui.Spacing();
-        Step(1, "Go to the company workshop",
-            "Enter your Free Company house and go into the Company Workshop. Just standing there lets the plugin see your submarines. You only need to do this once; after that it remembers them.");
-        Step(2, "Look at \"Where to send my subs\"",
-            "This window opens by itself when you pick Submersible Management (you can also type /subroute). Each submarine gets one line: the place to send it, roughly how much gil it brings back, and how long the trip takes. Set \"I send the subs out again every\" to how often you play, for example once a day.");
-        Step(3, "Send the submarine",
-            "In the workshop, use the Voyage Control Panel. Pick the submarine, choose Deploy, and click the places the plugin listed, in the same order. Then confirm.");
-        Step(4, "Keep fuel and repairs topped up",
-            "Every trip uses Ceruleum Tanks (fuel). Parts also wear down a little each trip: when the panel shows them damaged, repair them there with Magitek Repair Materials. A broken part makes the submarine earn much less.");
-        Step(5, "Collect and sell",
-            "When the trip is done, open the Voyage Control Panel again to collect the loot. Then sell everything named Salvaged ... or Extravagant Salvaged ... (rings, bracelets, earrings, necklaces) to any merchant. That is the gil. Send the submarine out again straight away.");
-        Step(6, "Over time it gets better",
-            "Submarines level up from every trip. When the plugin's suggestion changes to a new route, that means your submarine is now strong enough for a better one.");
-        ImGui.Separator();
-        ImGui.TextColored(Header, "What is a route, and why is one picked?");
-        ImGui.Spacing();
-        Step(1, "A route is a list of stops",
-            "Each sea has lots of places to explore, each with a letter (A, B, C...). On one trip a submarine visits 1 to 5 of them, in order, then comes home. The letters of the stops are the route's name: OJ means stop O, then stop J.");
-        Step(2, "Every place has its own loot",
-            "Some places mostly have cheap stuff like stones and ore. Others are full of Salvaged and Extravagant Salvaged jewelry, which merchants pay a lot for. The plugin knows what each place tends to give, from millions of trips other players shared.");
-        Step(3, "The sub has to be strong enough",
-            "Each place checks three of the sub's stats. Surveillance decides whether it finds the good loot or the cheap loot. Retrieval decides how many items it brings back. Favor gives a chance of a bonus second item. Each place has a number the sub must reach, a bit like passing a test. Range is how far it can travel in one trip, so far-away stops are only possible with enough Range.");
-        Step(4, "More stops is not always better",
-            "More stops means more loot, but the trip also takes longer. What counts is gil per day. A short trip you can send every day can earn more than a long one that is only back every other day. That's why the \"I send the subs out again every\" setting matters.");
-        Step(5, "How the plugin picks",
-            "For each sub it tries every route it can reach, adds up the gil it should bring back, divides by how long it takes, and shows the one with the most gil a day. Open \"Why this route?\" under a sub to see the reasons for that sub.");
-        Step(6, "It changes as subs level up",
-            "Stronger subs pass more of the tests and can travel further, so the suggestion moves to better routes over time. The famous routes are OJ (two close stops full of salvage) and, for strong subs, longer ones like JORZ or MROJZ.");
-        ImGui.Separator();
+
         ImGui.TextColored(Header, "Words you'll see");
-        ImGui.TextWrapped("Route: the list of places a submarine visits on one trip (up to 5).\nRank: the submarine's level.\nSurveillance, Retrieval, Favor: stats that decide how good and how much loot is. The plugin checks them for you.\nRange: how far the submarine can go. Speed: how fast it gets back.\nLetters like OJ or JORZ: short names for routes, one letter per place.");
-        ImGui.Spacing();
-        ImGui.TextColored(Muted, "The other tabs are for tinkering; you never need them for the steps above.");
+        Bullet("Rank: the sub's level.");
+        Bullet("Parts code (CCCC, YSUC...): one letter per part: Shark, Unkiu, Whale, Coelacanth, sYldra. + means modified.");
+        Bullet("Range: how far it can go. Speed: how fast it gets back.");
     }
 
     // ---- About --------------------------------------------------------------------------------------------

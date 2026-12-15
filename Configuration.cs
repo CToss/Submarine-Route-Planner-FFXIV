@@ -13,6 +13,9 @@ public sealed class SavedSub
     public uint Bow { get; set; }
     public uint Bridge { get; set; }
     public DateTime ReadAt { get; set; }
+    /// <summary>Sectors of the voyage it is on (empty when docked) and its return time, unix seconds.</summary>
+    public List<uint> CurrentRoute { get; set; } = new();
+    public uint ReturnTime { get; set; }
 
     public Build ToBuild() => new(Rank, Hull, Stern, Bow, Bridge);
 }
